@@ -3587,6 +3587,76 @@
     renderSocialLinks();
     renderBrands();
     renderCart();
-  </script>
-</body>
+  </script><script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getFirestore, doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBy4Kdzp9LeEyxXrG0r_zTOtrXwW-WYc40",
+    authDomain: "eqpromusic-d7f5e.firebaseapp.com",
+    projectId: "eqpromusic-d7f5e",
+    storageBucket: "eqpromusic-d7f5e.firebasestorage.app",
+    messagingSenderId: "408954860610",
+    appId: "1:408954860610:web:38b280b43c2b11d5a529db"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  window.db = getFirestore(app);
+  window.firestoreTools = { doc, getDoc, setDoc, onSnapshot };
+  console.log("Firebase Firestore conectado a EQPROMUSIC");
+</script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBy4Kdzp9LeEyxXrG0r_zTOtrXwW-WYc40",
+    authDomain: "eqpromusic-d7f5e.firebaseapp.com",
+    projectId: "eqpromusic-d7f5e",
+    storageBucket: "eqpromusic-d7f5e.firebasestorage.app",
+    messagingSenderId: "408954860610",
+    appId: "1:408954860610:web:38b280b43c2b11d5a529db"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const storeDocRef = doc(db, "tienda", "eqpromusic_store_v3");
+  let ignorarEco = false;
+
+  // 1. Intercepta cuando el Panel Admin guarda datos en la tienda y los sube a Firebase
+  const originalSetItem = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = function(key, value) {
+    originalSetItem(key, value);
+    if (key === "eqpromusic_store_v3" && !ignorarEco) {
+      try {
+        const parsed = JSON.parse(value);
+        setDoc(storeDocRef, { data: parsed, updatedAt: Date.now() })
+          .then(() => console.log("Cambios guardados en Firebase en vivo"))
+          .catch(err => console.error("Error subiendo a Firebase:", err));
+      } catch (e) {
+        console.error("Error leyendo datos para Firebase:", e);
+      }
+    }
+  };
+
+  // 2. Escucha cambios desde Firebase en tiempo real y actualiza la web al instante
+  onSnapshot(storeDocRef, (snapshot) => {
+    if (snapshot.exists() && snapshot.data().data) {
+      const nubeData = snapshot.data().data;
+      const nubeStr = JSON.stringify(nubeData);
+      if (localStorage.getItem("eqpromusic_store_v3") !== nubeStr) {
+        ignorarEco = true;
+        originalSetItem("eqpromusic_store_v3", nubeStr);
+        ignorarEco = false;
+        location.reload();
+      }
+    } else {
+      // Primera vez: sube tu catálogo actual a la nube automáticamente
+      const localActual = localStorage.getItem("eqpromusic_store_v3");
+      if (localActual) {
+        setDoc(storeDocRef, { data: JSON.parse(localActual), updatedAt: Date.now() });
+      }
+    }
+  });
+</script></body>
 </html>
