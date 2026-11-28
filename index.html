@@ -3622,29 +3622,16 @@
   const db = getFirestore(app);
   const storeDocRef = doc(db, "tienda", "eqpromusic_store_v3");
 
+  // Si esta PC nunca ha cargado datos de la nube, oculta el parpadeo default por 1.5s máximo
+  const esPrimeraVisita = !localStorage.getItem("eqpromusic_store_v3");
+  if (esPrimeraVisita) {
+    document.documentElement.style.visibility = "hidden";
+    setTimeout(() => { document.documentElement.style.visibility = "visible"; }, 2500);
+  }
+
   let ignorarEco = false;
   let ultimaVersionNube = null;
   let yaCargoInicial = false;
-
-  function refrescarTiendaEnVivo(nuevaData) {
-    if (typeof window.storeData === "object" && window.storeData !== null) {
-      window.storeData = nuevaData;
-    }
-    if (typeof storeData !== "undefined") {
-      Object.assign(storeData, nuevaData);
-    }
-    if (typeof applyThemeColors === "function" && nuevaData.theme) {
-      const t = nuevaData.theme;
-      applyThemeColors(
-        t.primary, t.surface, t.card, t.pageBgUrl, t.heroBgUrl,
-        t.fadingLevel, t.dropdownBg, t.headerBg, t.cardText, t.catalogText, t.heroText
-      );
-    }
-    if (typeof renderCategories === "function") renderCategories();
-    if (typeof renderProducts === "function") renderProducts();
-    if (typeof renderBrands === "function") renderBrands();
-    window.dispatchEvent(new CustomEvent("eqpromusic:data-updated", { detail: nuevaData }));
-  }
 
   const originalSetItem = localStorage.setItem.bind(localStorage);
   localStorage.setItem = function(key, value) {
@@ -3656,9 +3643,7 @@
         ultimaVersionNube = now;
         setDoc(storeDocRef, { data: parsed, updatedAt: now })
           .catch(err => console.error("Error subiendo a Firebase:", err));
-      } catch (e) {
-        console.error("Error leyendo datos para Firebase:", e);
-      }
+      } catch (e) {}
     }
   };
 
@@ -3670,6 +3655,7 @@
 
       if (docData.updatedAt && docData.updatedAt === ultimaVersionNube) {
         yaCargoInicial = true;
+        document.documentElement.style.visibility = "visible";
         return;
       }
 
@@ -3677,10 +3663,14 @@
         ignorarEco = true;
         originalSetItem("eqpromusic_store_v3", nubeStr);
         ignorarEco = false;
-        refrescarTiendaEnVivo(docData.data);
+        // Recarga una sola vez automáticamente antes de que el usuario vea el default
+        location.reload();
+        return;
       }
       yaCargoInicial = true;
+      document.documentElement.style.visibility = "visible";
     } else {
+      document.documentElement.style.visibility = "visible";
       const localActual = localStorage.getItem("eqpromusic_store_v3");
       if (localActual && !yaCargoInicial) {
         yaCargoInicial = true;
