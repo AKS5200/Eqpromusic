@@ -1,5 +1,13 @@
 <!DOCTYPE html>
 <html lang="es">
+<script>
+  if (!localStorage.getItem("eqpromusic_store_v3")) {
+    document.documentElement.style.visibility = "hidden";
+    setTimeout(function () {
+      document.documentElement.style.visibility = "visible";
+    }, 2000);
+  }
+</script>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -3607,7 +3615,7 @@
 </script>
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-  import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+  import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyBy4Kdzp9LeEyxXrG0r_zTOtrXwW-WYc40",
@@ -3622,64 +3630,41 @@
   const db = getFirestore(app);
   const storeDocRef = doc(db, "tienda", "eqpromusic_store_v3");
 
-  // Si esta PC nunca ha cargado datos de la nube, oculta el parpadeo default por 1.5s máximo
-  const esPrimeraVisita = !localStorage.getItem("eqpromusic_store_v3");
-  if (esPrimeraVisita) {
-    document.documentElement.style.visibility = "hidden";
-    setTimeout(() => { document.documentElement.style.visibility = "visible"; }, 2500);
-  }
-
   let ignorarEco = false;
-  let ultimaVersionNube = null;
-  let yaCargoInicial = false;
 
   const originalSetItem = localStorage.setItem.bind(localStorage);
-  localStorage.setItem = function(key, value) {
+  localStorage.setItem = function (key, value) {
     originalSetItem(key, value);
     if (key === "eqpromusic_store_v3" && !ignorarEco) {
       try {
         const parsed = JSON.parse(value);
-        const now = Date.now();
-        ultimaVersionNube = now;
-        setDoc(storeDocRef, { data: parsed, updatedAt: now })
+        setDoc(storeDocRef, { data: parsed, updatedAt: Date.now() })
           .catch(err => console.error("Error subiendo a Firebase:", err));
       } catch (e) {}
     }
   };
 
-  onSnapshot(storeDocRef, (snapshot) => {
-    if (snapshot.exists() && snapshot.data().data) {
-      const docData = snapshot.data();
-      const nubeStr = JSON.stringify(docData.data);
-      const localActual = localStorage.getItem("eqpromusic_store_v3");
+  async function cargarDesdeNube() {
+    try {
+      const snap = await getDoc(storeDocRef);
+      if (snap.exists() && snap.data().data) {
+        const nubeStr = JSON.stringify(snap.data().data);
+        const localActual = localStorage.getItem("eqpromusic_store_v3");
 
-      if (docData.updatedAt && docData.updatedAt === ultimaVersionNube) {
-        yaCargoInicial = true;
-        document.documentElement.style.visibility = "visible";
-        return;
+        if (localActual !== nubeStr) {
+          ignorarEco = true;
+          originalSetItem("eqpromusic_store_v3", nubeStr);
+          ignorarEco = false;
+        }
       }
-
-      if (localActual !== nubeStr) {
-        ignorarEco = true;
-        originalSetItem("eqpromusic_store_v3", nubeStr);
-        ignorarEco = false;
-        // Recarga una sola vez automáticamente antes de que el usuario vea el default
-        location.reload();
-        return;
-      }
-      yaCargoInicial = true;
+    } catch (err) {
+      console.error("Error leyendo Firebase:", err);
+    } finally {
       document.documentElement.style.visibility = "visible";
-    } else {
-      document.documentElement.style.visibility = "visible";
-      const localActual = localStorage.getItem("eqpromusic_store_v3");
-      if (localActual && !yaCargoInicial) {
-        yaCargoInicial = true;
-        const now = Date.now();
-        ultimaVersionNube = now;
-        setDoc(storeDocRef, { data: JSON.parse(localActual), updatedAt: now });
-      }
     }
-  });
+  }
+
+  cargarDesdeNube();
 </script>
 </body>
 </html>
