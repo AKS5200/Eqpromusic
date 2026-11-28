@@ -3626,6 +3626,26 @@
   let ultimaVersionNube = null;
   let yaCargoInicial = false;
 
+  function refrescarTiendaEnVivo(nuevaData) {
+    if (typeof window.storeData === "object" && window.storeData !== null) {
+      window.storeData = nuevaData;
+    }
+    if (typeof storeData !== "undefined") {
+      Object.assign(storeData, nuevaData);
+    }
+    if (typeof applyThemeColors === "function" && nuevaData.theme) {
+      const t = nuevaData.theme;
+      applyThemeColors(
+        t.primary, t.surface, t.card, t.pageBgUrl, t.heroBgUrl,
+        t.fadingLevel, t.dropdownBg, t.headerBg, t.cardText, t.catalogText, t.heroText
+      );
+    }
+    if (typeof renderCategories === "function") renderCategories();
+    if (typeof renderProducts === "function") renderProducts();
+    if (typeof renderBrands === "function") renderBrands();
+    window.dispatchEvent(new CustomEvent("eqpromusic:data-updated", { detail: nuevaData }));
+  }
+
   const originalSetItem = localStorage.setItem.bind(localStorage);
   localStorage.setItem = function(key, value) {
     originalSetItem(key, value);
@@ -3648,7 +3668,6 @@
       const nubeStr = JSON.stringify(docData.data);
       const localActual = localStorage.getItem("eqpromusic_store_v3");
 
-      // Evita bucles si el cambio vino de este mismo dispositivo
       if (docData.updatedAt && docData.updatedAt === ultimaVersionNube) {
         yaCargoInicial = true;
         return;
@@ -3658,11 +3677,7 @@
         ignorarEco = true;
         originalSetItem("eqpromusic_store_v3", nubeStr);
         ignorarEco = false;
-
-        // Solo recarga si ya había cargado antes y hubo un cambio real desde otro equipo
-        if (yaCargoInicial) {
-          location.reload();
-        }
+        refrescarTiendaEnVivo(docData.data);
       }
       yaCargoInicial = true;
     } else {
