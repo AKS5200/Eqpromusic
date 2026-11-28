@@ -3621,17 +3621,20 @@
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
   const storeDocRef = doc(db, "tienda", "eqpromusic_store_v3");
-  let ignorarEco = false;
 
-  // 1. Intercepta cuando el Panel Admin guarda datos en la tienda y los sube a Firebase
+  let ignorarEco = false;
+  let ultimaVersionNube = null;
+  let yaCargoInicial = false;
+
   const originalSetItem = localStorage.setItem.bind(localStorage);
   localStorage.setItem = function(key, value) {
     originalSetItem(key, value);
     if (key === "eqpromusic_store_v3" && !ignorarEco) {
       try {
         const parsed = JSON.parse(value);
-        setDoc(storeDocRef, { data: parsed, updatedAt: Date.now() })
-          .then(() => console.log("Cambios guardados en Firebase en vivo"))
+        const now = Date.now();
+        ultimaVersionNube = now;
+        setDoc(storeDocRef, { data: parsed, updatedAt: now })
           .catch(err => console.error("Error subiendo a Firebase:", err));
       } catch (e) {
         console.error("Error leyendo datos para Firebase:", e);
@@ -3639,24 +3642,39 @@
     }
   };
 
-  // 2. Escucha cambios desde Firebase en tiempo real y actualiza la web al instante
   onSnapshot(storeDocRef, (snapshot) => {
     if (snapshot.exists() && snapshot.data().data) {
-      const nubeData = snapshot.data().data;
-      const nubeStr = JSON.stringify(nubeData);
-      if (localStorage.getItem("eqpromusic_store_v3") !== nubeStr) {
+      const docData = snapshot.data();
+      const nubeStr = JSON.stringify(docData.data);
+      const localActual = localStorage.getItem("eqpromusic_store_v3");
+
+      // Evita bucles si el cambio vino de este mismo dispositivo
+      if (docData.updatedAt && docData.updatedAt === ultimaVersionNube) {
+        yaCargoInicial = true;
+        return;
+      }
+
+      if (localActual !== nubeStr) {
         ignorarEco = true;
         originalSetItem("eqpromusic_store_v3", nubeStr);
         ignorarEco = false;
-        location.reload();
+
+        // Solo recarga si ya había cargado antes y hubo un cambio real desde otro equipo
+        if (yaCargoInicial) {
+          location.reload();
+        }
       }
+      yaCargoInicial = true;
     } else {
-      // Primera vez: sube tu catálogo actual a la nube automáticamente
       const localActual = localStorage.getItem("eqpromusic_store_v3");
-      if (localActual) {
-        setDoc(storeDocRef, { data: JSON.parse(localActual), updatedAt: Date.now() });
+      if (localActual && !yaCargoInicial) {
+        yaCargoInicial = true;
+        const now = Date.now();
+        ultimaVersionNube = now;
+        setDoc(storeDocRef, { data: JSON.parse(localActual), updatedAt: now });
       }
     }
   });
-</script></body>
+</script>
+</body>
 </html>
