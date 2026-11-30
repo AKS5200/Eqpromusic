@@ -3668,5 +3668,202 @@
 
   cargarDesdeNube();
 </script>
+<script>
+(function () {
+  let portadaData = "";
+  let secundariasData = [];
+  let ultimoModalAbierto = null;
+
+  function leerArchivoComoImagen(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type.startsWith("image/")) {
+        reject(new Error("Archivo no válido"));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Error al leer imagen"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function buscarContenedorProducto() {
+    const inputs = Array.from(document.querySelectorAll("input, textarea, select"));
+    const candidato = inputs.find((el) => {
+      const texto = ((el.id || "") + " " + (el.name || "") + " " + (el.placeholder || "")).toLowerCase();
+      const padreTexto = (el.closest("form, [id*='modal' i], [class*='modal' i]")?.textContent || "").toLowerCase();
+      const esProducto = padreTexto.includes("producto") || padreTexto.includes("categor") || padreTexto.includes("precio");
+      const esImagen = texto.includes("img") || texto.includes("imagen") || texto.includes("foto") || texto.includes("url") || el.type === "file";
+      return esProducto && esImagen && el.offsetParent !== null;
+    });
+
+    if (!candidato) return null;
+    return candidato.closest("form, [id*='modal' i], [class*='modal' i]") || candidato.parentElement;
+  }
+
+  function actualizarVistaPrevia(box) {
+    const previewPortada = box.querySelector("#jaPreviewPortada");
+    const previewSec = box.querySelector("#jaPreviewSecundarias");
+
+    if (previewPortada) {
+      previewPortada.innerHTML = portadaData
+        ? `<img src="${portadaData}" alt="Portada" style="width:68px;height:68px;object-fit:cover;border-radius:8px;border:2px solid #38bdf8;">`
+        : `<span style="font-size:11px;opacity:0.75;">Sin portada asignada</span>`;
+    }
+
+    if (previewSec) {
+      if (!secundariasData.length) {
+        previewSec.innerHTML = `<span style="font-size:11px;opacity:0.75;">Sin secundarias</span>`;
+      } else {
+        previewSec.innerHTML = secundariasData
+          .map(
+            (src, idx) => `
+            <div style="position:relative;display:inline-block;">
+              <img src="${src}" alt="Secundaria ${idx + 1}" style="width:52px;height:52px;object-fit:cover;border-radius:6px;border:1px solid #34d399;">
+              <button type="button" data-quitar-sec="${idx}" title="Quitar"
+                style="position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:999px;background:#ef4444;color:#fff;font-size:11px;line-height:1;border:none;cursor:pointer;">
+                ×
+              </button>
+            </div>`
+          )
+          .join("");
+      }
+    }
+  }
+
+  function volcarAlFormularioOriginal(scope) {
+    const todasUrls = [];
+    if (portadaData) todasUrls.push(portadaData);
+    secundariasData.forEach((u) => {
+      if (u && !todasUrls.includes(u)) todasUrls.push(u);
+    });
+    if (!todasUrls.length) return;
+
+    const camposTexto = Array.from(scope.querySelectorAll('input[type="text"], input[type="url"], textarea'));
+    const campoUrl = camposTexto.find((el) => {
+      const info = ((el.id || "") + " " + (el.name || "") + " " + (el.placeholder || "")).toLowerCase();
+      return !info.startsWith("ja") && (info.includes("img") || info.includes("imagen") || info.includes("foto") || info.includes("url"));
+    });
+
+    if (campoUrl) {
+      campoUrl.value = todasUrls.join(", ");
+      campoUrl.dispatchEvent(new Event("input", { bubbles: true }));
+      campoUrl.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  }
+
+  function montarPanelImagenes() {
+    const scope = buscarContenedorProducto();
+    if (!scope) return;
+    if (scope.querySelector("#jaSelectorPortadaSecundaria")) return;
+
+    if (ultimoModalAbierto !== scope) {
+      portadaData = "";
+      secundariasData = [];
+      ultimoModalAbierto = scope;
+    }
+
+    const box = document.createElement("div");
+    box.id = "jaSelectorPortadaSecundaria";
+    box.style.cssText =
+      "margin:12px 0;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.55);color:#f8fafc;";
+
+    box.innerHTML = `
+      <div style="font-size:12px;font-weight:700;margin-bottom:10px;">
+        Imágenes del producto (Portada principal y Galería secundaria)
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
+        <div style="padding:10px;border-radius:8px;background:rgba(2,132,199,0.14);border:1px solid rgba(56,189,248,0.4);">
+          <div style="font-size:12px;font-weight:700;color:#7dd3fc;margin-bottom:6px;">1. Portada (Principal)</div>
+          <input type="file" id="jaPortadaArchivo" accept="image/*" style="display:block;width:100%;font-size:11px;margin-bottom:6px;">
+          <input type="text" id="jaPortadaUrl" placeholder="O pega enlace URL de portada..."
+            style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;margin-bottom:6px;">
+          <button type="button" id="jaBtnAplicarPortada"
+            style="width:100%;padding:6px 10px;border-radius:6px;border:none;background:#0284c7;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">
+            Establecer como Portada
+          </button>
+          <div id="jaPreviewPortada" style="margin-top:8px;"></div>
+        </div>
+
+        <div style="padding:10px;border-radius:8px;background:rgba(5,150,105,0.14);border:1px solid rgba(52,211,153,0.4);">
+          <div style="font-size:12px;font-weight:700;color:#6ee7b7;margin-bottom:6px;">2. Secundaria (Galería extra)</div>
+          <input type="file" id="jaSecundariaArchivo" accept="image/*" multiple style="display:block;width:100%;font-size:11px;margin-bottom:6px;">
+          <input type="text" id="jaSecundariaUrl" placeholder="O pega enlace URL secundaria..."
+            style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:12px;margin-bottom:6px;">
+          <button type="button" id="jaBtnAgregarSecundaria"
+            style="width:100%;padding:6px 10px;border-radius:6px;border:none;background:#059669;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">
+            Agregar como Secundaria
+          </button>
+          <div id="jaPreviewSecundarias" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;"></div>
+        </div>
+      </div>
+    `;
+
+    scope.prepend(box);
+    actualizarVistaPrevia(box);
+
+    const filePortada = box.querySelector("#jaPortadaArchivo");
+    const urlPortada = box.querySelector("#jaPortadaUrl");
+    const btnPortada = box.querySelector("#jaBtnAplicarPortada");
+
+    const fileSec = box.querySelector("#jaSecundariaArchivo");
+    const urlSec = box.querySelector("#jaSecundariaUrl");
+    const btnSec = box.querySelector("#jaBtnAgregarSecundaria");
+
+    btnPortada.addEventListener("click", async () => {
+      try {
+        if (filePortada.files && filePortada.files[0]) {
+          portadaData = await leerArchivoComoImagen(filePortada.files[0]);
+          filePortada.value = "";
+        } else if (urlPortada.value.trim()) {
+          portadaData = urlPortada.value.trim();
+          urlPortada.value = "";
+        }
+        actualizarVistaPrevia(box);
+        volcarAlFormularioOriginal(scope);
+      } catch (e) {
+        console.warn(e.message);
+      }
+    });
+
+    btnSec.addEventListener("click", async () => {
+      try {
+        if (fileSec.files && fileSec.files.length > 0) {
+          for (const f of Array.from(fileSec.files)) {
+            const dataUrl = await leerArchivoComoImagen(f);
+            if (dataUrl && dataUrl !== portadaData && !secundariasData.includes(dataUrl)) {
+              secundariasData.push(dataUrl);
+            }
+          }
+          fileSec.value = "";
+        } else if (urlSec.value.trim()) {
+          const link = urlSec.value.trim();
+          urlSec.value = "";
+          if (link !== portadaData && !secundariasData.includes(link)) {
+            secundariasData.push(link);
+          }
+        }
+        actualizarVistaPrevia(box);
+        volcarAlFormularioOriginal(scope);
+      } catch (e) {
+        console.warn(e.message);
+      }
+    });
+
+    box.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-quitar-sec]");
+      if (!btn) return;
+      const idx = Number(btn.getAttribute("data-quitar-sec"));
+      secundariasData.splice(idx, 1);
+      actualizarVistaPrevia(box);
+      volcarAlFormularioOriginal(scope);
+    });
+  }
+
+  const obs = new MutationObserver(() => montarPanelImagenes());
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener("DOMContentLoaded", montarPanelImagenes);
+})();
+</script>
 </body>
 </html>
