@@ -4144,5 +4144,43 @@
   setInterval(revisarPanel, 800);
 })();
 </script>
+<script>
+(function () {
+  function jaAuditarTamanoTienda() {
+    try {
+      const raw = localStorage.getItem("eqpromusic_store_v3");
+      if (!raw) return;
+      const totalBytes = new Blob([raw]).size;
+      const parsed = JSON.parse(raw);
+      const prods = Array.isArray(parsed.products) ? parsed.products : [];
+      const detalle = prods
+        .map((p) => ({
+          nombre: p.name || "(sin nombre)",
+          fotos: Array.isArray(p.images) ? p.images.length : 0,
+          bytes: new Blob([JSON.stringify(p)]).size
+        }))
+        .sort((a, b) => b.bytes - a.bytes);
+
+      console.log(
+        `[EQPROMUSIC] Tamaño localStorage eqpromusic_store_v3: ${totalBytes.toLocaleString()} bytes (Límite Firestore: 1,048,576 bytes)`
+      );
+      if (detalle.length) {
+        console.table(detalle.slice(0, 10));
+      }
+      if (totalBytes > 1048576) {
+        console.warn(
+          "[EQPROMUSIC] ¡Atención! Supera 1 MB: Firestore rechazará guardar cambios hasta reducir fotos/texto."
+        );
+      }
+    } catch (err) {
+      console.error("[EQPROMUSIC] Error auditando tamaño:", err);
+    }
+  }
+
+  window.addEventListener("load", () => {
+    setTimeout(jaAuditarTamanoTienda, 1200);
+  });
+})();
+</script>
 </body>
 </html>
