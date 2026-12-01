@@ -3913,6 +3913,105 @@
   document.addEventListener("click", programarMontaje);
   window.addEventListener("load", programarMontaje);
 })();
+</script><script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBy4Kdzp9LeEyxXrG0r_zTOtrXwW-WYc40",
+    authDomain: "eqpromusic-d7f5e.firebaseapp.com",
+    projectId: "eqpromusic-d7f5e",
+    storageBucket: "eqpromusic-d7f5e.firebasestorage.app",
+    messagingSenderId: "408954860610",
+    appId: "1:408954860610:web:38b280b43c2b11d5a529db"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const storeDocRef = doc(db, "tienda", "eqpromusic_store_v3");
+
+  let ignorarEco = false;
+  const originalSetItem = localStorage.setItem.bind(localStorage);
+
+  localStorage.setItem = function (key, value) {
+    originalSetItem(key, value);
+    if (key === "eqpromusic_store_v3" && !ignorarEco) {
+      try {
+        const parsed = JSON.parse(value);
+        setDoc(storeDocRef, { data: parsed, updatedAt: Date.now() })
+          .catch(err => console.error("Error subiendo a Firebase:", err));
+      } catch (e) {}
+    }
+  };
+
+  (async function () {
+    try {
+      const snap = await getDoc(storeDocRef);
+      if (snap.exists() && snap.data().data) {
+        const nubeStr = JSON.stringify(snap.data().data);
+        const localActual = localStorage.getItem("eqpromusic_store_v3");
+        if (localActual !== nubeStr) {
+          ignorarEco = true;
+          originalSetItem("eqpromusic_store_v3", nubeStr);
+          ignorarEco = false;
+        }
+      }
+    } catch (err) {
+      console.error("Error leyendo Firebase:", err);
+    } finally {
+      document.documentElement.style.visibility = "visible";
+    }
+  })();
+</script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+  import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyBy4Kdzp9LeEyxXrG0r_zTOtrXwW-WYc40",
+    authDomain: "eqpromusic-d7f5e.firebaseapp.com",
+    projectId: "eqpromusic-d7f5e",
+    storageBucket: "eqpromusic-d7f5e.firebasestorage.app",
+    messagingSenderId: "408954860610",
+    appId: "1:408954860610:web:38b280b43c2b11d5a529db"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const storeDocRef = doc(db, "tienda", "eqpromusic_store_v3");
+
+  let ignorarEco = false;
+  const originalSetItem = localStorage.setItem.bind(localStorage);
+
+  localStorage.setItem = function (key, value) {
+    originalSetItem(key, value);
+    if (key === "eqpromusic_store_v3" && !ignorarEco) {
+      try {
+        const parsed = JSON.parse(value);
+        setDoc(storeDocRef, { data: parsed, updatedAt: Date.now() })
+          .catch(err => console.error("Error subiendo a Firebase:", err));
+      } catch (e) {}
+    }
+  };
+
+  (async function () {
+    try {
+      const snap = await getDoc(storeDocRef);
+      if (snap.exists() && snap.data().data) {
+        const nubeStr = JSON.stringify(snap.data().data);
+        const localActual = localStorage.getItem("eqpromusic_store_v3");
+        if (localActual !== nubeStr) {
+          ignorarEco = true;
+          originalSetItem("eqpromusic_store_v3", nubeStr);
+          ignorarEco = false;
+        }
+      }
+    } catch (err) {
+      console.error("Error leyendo Firebase:", err);
+    } finally {
+      document.documentElement.style.visibility = "visible";
+    }
+  })();
 </script>
 </body>
 </html>
