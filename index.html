@@ -3673,6 +3673,12 @@
   let jaPortada = "";
   let jaSecundarias = [];
 
+  function esPlaceholderSvg(str) {
+    if (!str) return false;
+    const s = str.trim();
+    return s.startsWith("data:image/svg+xml") && s.includes("Sin imagen disponible");
+  }
+
   function comprimirImagenArchivo(file, maxSize = 800, quality = 0.72) {
     return new Promise((resolve, reject) => {
       if (!file || !file.type.startsWith("image/")) {
@@ -3709,12 +3715,16 @@
     });
   }
 
-  function localizarZonaFotos() {
-    // Limpia cualquier panel extra previo antes de buscar el lugar correcto
-    document.querySelectorAll("#jaPanelPortadaSecundaria").forEach((el) => el.remove());
+  function limpiarBloquesViejos() {
+    document
+      .querySelectorAll("#jaPanelPortadaSecundaria, #jaSelectorPortadaSecundaria")
+      .forEach((el) => el.remove());
+  }
 
+  function localizarZonaFotos() {
     const nodos = Array.from(document.querySelectorAll("div, label, p, span"));
     const ancla = nodos.find((el) => {
+      if (el.closest("[data-ja-unico='1']")) return false;
       const t = (el.textContent || "").trim();
       return t.includes("Subir Fotos del Producto") && t.length < 140 && el.offsetParent !== null;
     });
@@ -3730,13 +3740,20 @@
 
   function cargarDesdeTextareaSiVacio(textareaUrl) {
     if (!textareaUrl || jaPortada || jaSecundarias.length > 0) return;
-    const lineas = (textareaUrl.value || "")
-      .split(/[\n,]+/)
+
+    // Separa por salto de línea o coma, pero sin partir cadenas data:image/...
+    const raw = (textareaUrl.value || "").trim();
+    if (!raw) return;
+
+    const partes = raw
+      .split(/\n+/)
+      .flatMap((linea) => (linea.startsWith("data:image/") ? [linea] : linea.split(",")))
       .map((s) => s.trim())
-      .filter(Boolean);
-    if (lineas.length > 0) {
-      jaPortada = lineas[0];
-      jaSecundarias = lineas.slice(1);
+      .filter((s) => s && !esPlaceholderSvg(s));
+
+    if (partes.length > 0) {
+      jaPortada = partes[0];
+      jaSecundarias = partes.slice(1);
     }
   }
 
@@ -3772,10 +3789,13 @@
 
   function volcarATextarea(textareaUrl) {
     const lista = [];
-    if (jaPortada) lista.push(jaPortada);
+    if (jaPortada && !esPlaceholderSvg(jaPortada)) lista.push(jaPortada);
     jaSecundarias.forEach((item) => {
-      if (item && !lista.includes(item)) lista.push(item);
+      if (item && !esPlaceholderSvg(item) && !lista.includes(item)) {
+        lista.push(item);
+      }
     });
+
     if (textareaUrl) {
       textareaUrl.value = lista.join("\n");
       textareaUrl.dispatchEvent(new Event("input", { bubbles: true }));
@@ -3783,13 +3803,14 @@
     }
   }
 
-  let jaMontando = false;
-  function montarControles() {
-    if (jaMontando) return;
-    if (document.querySelector("#jaPanelPortadaSecundaria")) return;
-
-    jaMontando = true;
+  let jaOcupado = false;
+  function montarUnico() {
+    if (jaOcupado) return;
+    jaOcupado = true;
     try {
+      limpiarBloquesViejos();
+      if (document.querySelector("[data-ja-unico='1']")) return;
+
       const zona = localizarZonaFotos();
       if (!zona || !zona.cont) return;
 
@@ -3797,6 +3818,7 @@
 
       const panel = document.createElement("div");
       panel.id = "jaPanelPortadaSecundaria";
+      panel.dataset.jaUnico = "1";
       panel.style.cssText =
         "margin:10px 0 12px 0;padding:12px;border-radius:10px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.65);color:#f8fafc;";
 
@@ -3891,13 +3913,13 @@
         volcarATextarea(zona.textareaUrl);
       });
     } finally {
-      jaMontando = false;
+      jaOcupado = false;
     }
   }
 
-  const observer = new MutationObserver(() => montarControles());
-  observer.observe(document.body, { childList: true, subtree: true });
-  window.addEventListener("load", montarControles);
+  const observer = new MutationObserver(() => montarUnico());
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  window.addEventListener("load", montarUnico);
 })();
 </script>
 </body>
