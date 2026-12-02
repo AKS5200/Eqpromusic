@@ -3685,5 +3685,220 @@
   });
 })();
 </script>
+<script>
+(function () {
+  let jaListaImgs = [];
+  let jaDragIdx = null;
+  let jaUltimoValor = null;
+
+  function esPlaceholder(v) {
+    if (!v) return false;
+    const s = String(v).trim();
+    return (
+      s.startsWith("data:image/svg+xml") ||
+      s.includes("Sin imagen disponible") ||
+      s === "https://imagen1.jpg" ||
+      s === "https://imagen2.jpg"
+    );
+  }
+
+  function comprimirFoto(file, maxPx = 600, calidad = 0.55) {
+    return new Promise((resolve) => {
+      if (!file || !file.type.startsWith("image/")) {
+        resolve("");
+        return;
+      }
+      const lector = new FileReader();
+      lector.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxPx || h > maxPx) {
+            if (w >= h) {
+              h = Math.round((h * maxPx) / w);
+              w = maxPx;
+            } else {
+              w = Math.round((w * maxPx) / h);
+              h = maxPx;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", calidad));
+        };
+        img.onerror = () => resolve(String(lector.result || ""));
+        img.src = String(lector.result || "");
+      };
+      lector.onerror = () => resolve("");
+      lector.readAsDataURL(file);
+    });
+  }
+
+  function parsearTextoImgs(texto) {
+    if (!texto) return [];
+    return String(texto)
+      .split(/\n+/)
+      .flatMap((linea) => (linea.trim().startsWith("data:image/") ? [linea.trim()] : linea.split(",")))
+      .map((item) => item.trim())
+      .filter((item, idx, arr) => item && !esPlaceholder(item) && arr.indexOf(item) === idx);
+  }
+
+  function buscarElementosForm() {
+    const nodos = Array.from(document.querySelectorAll("div, label, p, span"));
+    const labelUrl = nodos.find((el) => {
+      const t = (el.textContent || "").trim();
+      return t.startsWith("URLs de Imágenes") && t.length < 120 && el.offsetParent !== null;
+    });
+    if (!labelUrl) return null;
+
+    const grupoUrl = labelUrl.closest("div") || labelUrl.parentElement;
+    const campoUrl = grupoUrl ? grupoUrl.querySelector("textarea, input[type='text']") : null;
+    const seccionPadre = grupoUrl ? grupoUrl.parentElement : null;
+    const inputFile = seccionPadre ? seccionPadre.querySelector("input[type='file']") : null;
+
+    if (!campoUrl || !grupoUrl) return null;
+    return { campoUrl, grupoUrl, inputFile };
+  }
+
+  function escribirCampo(campoUrl) {
+    const nuevoTexto = jaListaImgs.join("\n");
+    jaUltimoValor = nuevoTexto;
+    campoUrl.value = nuevoTexto;
+    campoUrl.dispatchEvent(new Event("input", { bubbles: true }));
+    campoUrl.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function moverItem(desde, hacia, campoUrl, contenedor) {
+    if (hacia < 0 || hacia >= jaListaImgs.length || desde === hacia) return;
+    const [item] = jaListaImgs.splice(desde, 1);
+    jaListaImgs.splice(hacia, 0, item);
+    escribirCampo(campoUrl);
+    renderMiniaturas(contenedor, campoUrl);
+  }
+
+  function renderMiniaturas(contenedor, campoUrl) {
+    if (!jaListaImgs.length) {
+      contenedor.innerHTML = `<span style="font-size:11px;color:#94a3b8;">Sube fotos o escribe URLs. La primera (1) será la Portada y las demás las Secundarias.</span>`;
+      return;
+    }
+
+    contenedor.innerHTML = jaListaImgs
+      .map((src, i) => {
+        const esPortada = i === 0;
+        return `
+          <div draggable="true" data-idx="${i}"
+            style="width:92px;padding:5px;border-radius:8px;background:#0f172a;border:1px solid ${esPortada ? "#38bdf8" : "#475569"};display:flex;flex-direction:column;gap:4px;cursor:grab;user-select:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;">
+              <span style="padding:1px 5px;border-radius:4px;background:${esPortada ? "#0284c7" : "#334155"};color:#fff;">
+                ${esPortada ? "PORTADA" : "#" + (i + 1)}
+              </span>
+              <button type="button" data-quitar="${i}" title="Quitar"
+                style="border:none;background:#dc2626;color:#fff;border-radius:4px;width:16px;height:16px;font-size:11px;line-height:1;cursor:pointer;">×</button>
+            </div>
+            <img src="${src}" alt="Miniatura ${i + 1}"
+              style="width:100%;height:66px;object-fit:cover;border-radius:5px;background:#000;pointer-events:none;">
+            <div style="display:flex;justify-content:space-between;gap:4px;">
+              <button type="button" data-izq="${i}" ${i === 0 ? "disabled" : ""} title="Mover izquierda"
+                style="flex:1;border:1px solid #475569;background:#1e293b;color:#fff;border-radius:4px;font-size:11px;cursor:pointer;opacity:${i === 0 ? "0.35" : "1"};">←</button>
+              <button type="button" data-der="${i}" ${i === jaListaImgs.length - 1 ? "disabled" : ""} title="Mover derecha"
+                style="flex:1;border:1px solid #475569;background:#1e293b;color:#fff;border-radius:4px;font-size:11px;cursor:pointer;opacity:${i === jaListaImgs.length - 1 ? "0.35" : "1"};">→</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  function engancharTodo() {
+    const info = buscarElementosForm();
+    if (!info) return;
+
+    const { campoUrl, grupoUrl, inputFile } = info;
+    let grid = grupoUrl.querySelector("#jaMiniaturasOrden");
+
+    if (!grid) {
+      grid = document.createElement("div");
+      grid.id = "jaMiniaturasOrden";
+      grid.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;";
+      grupoUrl.appendChild(grid);
+
+      campoUrl.addEventListener("input", () => {
+        if (campoUrl.value === jaUltimoValor) return;
+        jaListaImgs = parsearTextoImgs(campoUrl.value);
+        renderMiniaturas(grid, campoUrl);
+      });
+
+      grid.addEventListener("click", (e) => {
+        const btnQuitar = e.target.closest("[data-quitar]");
+        if (btnQuitar) {
+          jaListaImgs.splice(Number(btnQuitar.getAttribute("data-quitar")), 1);
+          escribirCampo(campoUrl);
+          renderMiniaturas(grid, campoUrl);
+          return;
+        }
+        const btnIzq = e.target.closest("[data-izq]");
+        if (btnIzq) {
+          const idx = Number(btnIzq.getAttribute("data-izq"));
+          moverItem(idx, idx - 1, campoUrl, grid);
+          return;
+        }
+        const btnDer = e.target.closest("[data-der]");
+        if (btnDer) {
+          const idx = Number(btnDer.getAttribute("data-der"));
+          moverItem(idx, idx + 1, campoUrl, grid);
+        }
+      });
+
+      grid.addEventListener("dragstart", (e) => {
+        const card = e.target.closest("[data-idx]");
+        if (!card) return;
+        jaDragIdx = Number(card.getAttribute("data-idx"));
+      });
+
+      grid.addEventListener("dragover", (e) => {
+        e.preventDefault();
+      });
+
+      grid.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const card = e.target.closest("[data-idx]");
+        if (!card || jaDragIdx === null) return;
+        const destino = Number(card.getAttribute("data-idx"));
+        moverItem(jaDragIdx, destino, campoUrl, grid);
+        jaDragIdx = null;
+      });
+    }
+
+    if (inputFile && !inputFile.dataset.jaMiniHook) {
+      inputFile.dataset.jaMiniHook = "1";
+      inputFile.addEventListener("change", async () => {
+        if (!inputFile.files || !inputFile.files.length) return;
+        const actuales = parsearTextoImgs(campoUrl.value);
+        for (const f of Array.from(inputFile.files)) {
+          const comprimida = await comprimirFoto(f);
+          if (comprimida && !actuales.includes(comprimida)) {
+            actuales.push(comprimida);
+          }
+        }
+        jaListaImgs = actuales;
+        escribirCampo(campoUrl);
+        renderMiniaturas(grid, campoUrl);
+      });
+    }
+
+    if (campoUrl.value !== jaUltimoValor) {
+      jaListaImgs = parsearTextoImgs(campoUrl.value);
+      jaUltimoValor = campoUrl.value;
+      renderMiniaturas(grid, campoUrl);
+    }
+  }
+
+  document.addEventListener("click", () => setTimeout(engancharTodo, 120));
+  window.addEventListener("load", () => setTimeout(engancharTodo, 300));
+})();
+</script>
 </body>
 </html>
