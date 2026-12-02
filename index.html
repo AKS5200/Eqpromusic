@@ -3900,5 +3900,161 @@
   window.addEventListener("load", () => setTimeout(engancharTodo, 300));
 })();
 </script>
+<script>
+(function () {
+  let jaOverlay = null;
+  let jaImgGrande = null;
+  let jaZoomActivo = false;
+  const jaEscalaZoom = 2.15;
+
+  function crearVisor() {
+    if (jaOverlay) return jaOverlay;
+
+    const overlay = document.createElement("div");
+    overlay.id = "jaVisorZoomOverlay";
+    overlay.style.cssText = [
+      "position:fixed;inset:0;z-index:99999;display:none;",
+      "background:rgba(2,6,23,0.92);backdrop-filter:blur(4px);",
+      "align-items:center;justify-content:center;padding:16px;"
+    ].join("");
+
+    const marco = document.createElement("div");
+    marco.style.cssText = [
+      "position:relative;max-width:92vw;max-height:88vh;",
+      "overflow:hidden;border-radius:12px;background:#0f172a;",
+      "box-shadow:0 20px 50px rgba(0,0,0,0.65);border:1px solid rgba(148,163,184,0.25);"
+    ].join("");
+
+    const img = document.createElement("img");
+    img.id = "jaVisorZoomImg";
+    img.alt = "Vista ampliada del producto";
+    img.draggable = false;
+    img.style.cssText = [
+      "display:block;max-width:90vw;max-height:84vh;object-fit:contain;",
+      "transform-origin:50% 50%;transform:scale(1);",
+      "transition:transform 0.12s ease-out;cursor:zoom-in;user-select:none;"
+    ].join("");
+
+    const btnCerrar = document.createElement("button");
+    btnCerrar.type = "button";
+    btnCerrar.innerHTML = "×";
+    btnCerrar.title = "Cerrar";
+    btnCerrar.style.cssText = [
+      "position:fixed;top:18px;right:22px;z-index:100000;",
+      "width:40px;height:40px;border-radius:999px;border:none;",
+      "background:#ef4444;color:#fff;font-size:24px;line-height:1;",
+      "cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,0.4);"
+    ].join("");
+
+    const pista = document.createElement("div");
+    pista.textContent = "Mantén apretado sobre la imagen para acercar con el cursor";
+    pista.style.cssText = [
+      "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);",
+      "padding:6px 14px;border-radius:999px;font-size:12px;",
+      "background:rgba(15,23,42,0.85);color:#e2e8f0;pointer-events:none;"
+    ].join("");
+
+    function aplicarZoom(clientX, clientY) {
+      const rect = img.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const xPct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+      const yPct = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+      img.style.transformOrigin = `${xPct}% ${yPct}%`;
+      img.style.transform = `scale(${jaEscalaZoom})`;
+      img.style.cursor = "zoom-out";
+    }
+
+    function quitarZoom() {
+      jaZoomActivo = false;
+      img.style.transform = "scale(1)";
+      img.style.transformOrigin = "50% 50%";
+      img.style.cursor = "zoom-in";
+    }
+
+    img.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      jaZoomActivo = true;
+      if (img.setPointerCapture) {
+        try { img.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      aplicarZoom(e.clientX, e.clientY);
+    });
+
+    img.addEventListener("pointermove", (e) => {
+      if (!jaZoomActivo) return;
+      aplicarZoom(e.clientX, e.clientY);
+    });
+
+    img.addEventListener("pointerup", (e) => {
+      e.stopPropagation();
+      quitarZoom();
+    });
+
+    img.addEventListener("pointercancel", quitarZoom);
+
+    btnCerrar.addEventListener("click", cerrarVisor);
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) cerrarVisor();
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && overlay.style.display === "flex") {
+        cerrarVisor();
+      }
+    });
+
+    marco.appendChild(img);
+    overlay.appendChild(marco);
+    overlay.appendChild(btnCerrar);
+    overlay.appendChild(pista);
+    document.body.appendChild(overlay);
+
+    jaOverlay = overlay;
+    jaImgGrande = img;
+    return overlay;
+  }
+
+  function abrirVisor(src) {
+    if (!src || src.includes("Sin imagen disponible")) return;
+    const visor = crearVisor();
+    jaImgGrande.src = src;
+    jaImgGrande.style.transform = "scale(1)";
+    jaImgGrande.style.transformOrigin = "50% 50%";
+    jaImgGrande.style.cursor = "zoom-in";
+    jaZoomActivo = false;
+    visor.style.display = "flex";
+  }
+
+  function cerrarVisor() {
+    if (!jaOverlay) return;
+    jaZoomActivo = false;
+    if (jaImgGrande) {
+      jaImgGrande.style.transform = "scale(1)";
+      jaImgGrande.style.transformOrigin = "50% 50%";
+    }
+    jaOverlay.style.display = "none";
+  }
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#jaVisorZoomOverlay, #jaMiniaturasOrden, #jaPanelPortadaSecundaria")) return;
+    if (e.target.closest("button, a, input, textarea, select")) return;
+
+    const img = e.target.closest("img");
+    if (!img) return;
+    if (!img.closest("[id*='modal' i], [class*='modal' i], [id*='detail' i], [class*='detail' i]")) return;
+
+    const rect = img.getBoundingClientRect();
+    if (rect.width < 180 || rect.height < 140) return;
+
+    const src = img.currentSrc || img.src;
+    if (!src) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    abrirVisor(src);
+  }, true);
+})();
+</script>
 </body>
 </html>
