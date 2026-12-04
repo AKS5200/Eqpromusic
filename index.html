@@ -4496,5 +4496,404 @@
   }, 500);
 })();
 </script>
+<script>
+(function () {
+  const CLAVE_MARCAS = "ja_marcas_prod_eqpro_v5";
+
+  function leerMapa() {
+    try {
+      return JSON.parse(localStorage.getItem(CLAVE_MARCAS) || "{}");
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function guardarMapa(mapa) {
+    try {
+      localStorage.setItem(CLAVE_MARCAS, JSON.stringify(mapa));
+    } catch (_) {}
+  }
+
+  function norm(txt) {
+    return String(txt || "").trim().toUpperCase().replace(/\s+/g, " ");
+  }
+
+  function esUrlInvalida(u) {
+    if (!u) return true;
+    const s = String(u).trim();
+    if (!s) return true;
+    if (
+      s === "https://imagen1.jpg" ||
+      s === "https://imagen2.jpg" ||
+      s.startsWith("data:image/svg+xml") ||
+      s.includes("Sin imagen disponible")
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // --- MINIATURAS ORDENABLES SIN IMÁGENES ROTAS ---
+  let jaImgs = [];
+  let jaDragIdx = null;
+  let jaSyncTxt = null;
+
+  function parsearImgs(texto) {
+    if (!texto) return [];
+    return String(texto)
+      .split(/\n+/)
+      .flatMap((linea) => (linea.trim().startsWith("data:image/") ? [linea.trim()] : linea.split(",")))
+      .map((x) => x.trim())
+      .filter((x, i, arr) => !esUrlInvalida(x) && arr.indexOf(x) === i);
+  }
+
+  function comprimirImagen(file, maxPx = 600, calidad = 0.55) {
+    return new Promise((resolve) => {
+      if (!file || !file.type.startsWith("image/")) {
+        resolve("");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxPx || h > maxPx) {
+            if (w >= h) {
+              h = Math.round((h * maxPx) / w);
+              w = maxPx;
+            } else {
+              w = Math.round((w * maxPx) / h);
+              h = maxPx;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", calidad));
+        };
+        img.onerror = () => resolve("");
+        img.src = String(reader.result || "");
+      };
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function buscarZonaImgs() {
+    const nodos = Array.from(document.querySelectorAll("div, label, p, span"));
+    const lbl = nodos.find((el) => {
+      if (el.closest("#jaMiniaturasOrden")) return false;
+      const t = (el.textContent || "").trim();
+      return t.startsWith("URLs de Imágenes") && t.length < 120 && el.offsetParent !== null;
+    });
+    if (!lbl) return null;
+    const grupo = lbl.closest("div") || lbl.parentElement;
+    const campo = grupo ? grupo.querySelector("textarea, input[type='text']") : null;
+    const inputFile = grupo?.parentElement ? grupo.parentElement.querySelector("input[type='file']") : null;
+    if (!campo || !grupo) return null;
+    return { campo, grupo, inputFile };
+  }
+
+  function escribirCampoImgs(campo) {
+    const limpio = jaImgs.filter((u) => !esUrlInvalida(u));
+    jaImgs = limpio;
+    const txt = limpio.join("\n");
+    jaSyncTxt = txt;
+    campo.value = txt;
+    campo.dispatchEvent(new Event("input", { bubbles: true }));
+    campo.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function moverImg(desde, hacia, campo, grid) {
+    if (hacia < 0 || hacia >= jaImgs.length || desde === hacia) return;
+    const [item] = jaImgs.splice(desde, 1);
+    jaImgs.splice(hacia, 0, item);
+    escribirCampoImgs(campo);
+    pintarMiniaturas(grid, campo);
+  }
+
+  function pintarMiniaturas(grid, campo) {
+    const validas = jaImgs.filter((u) => !esUrlInvalida(u));
+    if (!validas.length) {
+      grid.innerHTML = `<span style="font-size:11px;color:#94a3b8;">Añade URLs reales o sube fotos para ver miniaturas y ordenarlas.</span>`;
+      return;
+    }
+
+    grid.innerHTML = validas
+      .map((src, i) => {
+        const esPortada = i === 0;
+        return `
+          <div draggable="true" data-idx="${i}"
+            style="width:92px;padding:5px;border-radius:8px;background:#0f172a;border:1px solid ${esPortada ? "#38bdf8" : "#475569"};display:flex;flex-direction:column;gap:4px;cursor:grab;user-select:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;">
+              <span style="padding:1px 5px;border-radius:4px;background:${esPortada ? "#0284c7" : "#334155"};color:#fff;">
+                ${esPortada ? "PORTADA" : "#" + (i + 1)}
+              </span>
+              <button type="button" data-del="${i}" title="Quitar"
+                style="border:none;background:#dc2626;color:#fff;border-radius:4px;width:16px;height:16px;font-size:11px;line-height:1;cursor:pointer;">×</button>
+            </div>
+            <img src="${src}" alt="Foto ${i + 1}"
+              style="width:100%;height:66px;object-fit:cover;border-radius:5px;background:#000;pointer-events:none;">
+            <div style="display:flex;justify-content:space-between;gap:4px;">
+              <button type="button" data-izq="${i}" ${i === 0 ? "disabled" : ""}
+                style="flex:1;border:1px solid #475569;background:#1e293b;color:#fff;border-radius:4px;font-size:11px;cursor:pointer;opacity:${i === 0 ? "0.35" : "1"};">←</button>
+              <button type="button" data-der="${i}" ${i === validas.length - 1 ? "disabled" : ""}
+                style="flex:1;border:1px solid #475569;background:#1e293b;color:#fff;border-radius:4px;font-size:11px;cursor:pointer;opacity:${i === validas.length - 1 ? "0.35" : "1"};">→</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    grid.querySelectorAll("img").forEach((imgEl, idx) => {
+      imgEl.addEventListener("error", () => {
+        const tarjeta = imgEl.closest("[data-idx]");
+        if (tarjeta) tarjeta.style.display = "none";
+        const srcMalo = jaImgs[idx];
+        if (srcMalo && !srcMalo.startsWith("data:image/")) {
+          jaImgs = jaImgs.filter((_, k) => k !== idx);
+          escribirCampoImgs(campo);
+        }
+      });
+    });
+  }
+
+  function gestionarMiniaturas() {
+    const z = buscarZonaImgs();
+    if (!z) return;
+    const { campo, grupo, inputFile } = z;
+
+    let grid = grupo.querySelector("#jaMiniaturasOrden");
+    if (!grid) {
+      grid = document.createElement("div");
+      grid.id = "jaMiniaturasOrden";
+      grid.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;";
+      grupo.appendChild(grid);
+
+      campo.addEventListener("input", () => {
+        if (campo.value === jaSyncTxt) return;
+        jaImgs = parsearImgs(campo.value);
+        pintarMiniaturas(grid, campo);
+      });
+
+      grid.addEventListener("click", (e) => {
+        const bDel = e.target.closest("[data-del]");
+        if (bDel) {
+          jaImgs.splice(Number(bDel.getAttribute("data-del")), 1);
+          escribirCampoImgs(campo);
+          pintarMiniaturas(grid, campo);
+          return;
+        }
+        const bIzq = e.target.closest("[data-izq]");
+        if (bIzq) {
+          const i = Number(bIzq.getAttribute("data-izq"));
+          moverImg(i, i - 1, campo, grid);
+          return;
+        }
+        const bDer = e.target.closest("[data-der]");
+        if (bDer) {
+          const i = Number(bDer.getAttribute("data-der"));
+          moverImg(i, i + 1, campo, grid);
+        }
+      });
+
+      grid.addEventListener("dragstart", (e) => {
+        const c = e.target.closest("[data-idx]");
+        if (c) jaDragIdx = Number(c.getAttribute("data-idx"));
+      });
+
+      grid.addEventListener("dragover", (e) => e.preventDefault());
+
+      grid.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const c = e.target.closest("[data-idx]");
+        if (!c || jaDragIdx === null) return;
+        moverImg(jaDragIdx, Number(c.getAttribute("data-idx")), campo, grid);
+        jaDragIdx = null;
+      });
+    }
+
+    if (inputFile && !inputFile.dataset.jaHook) {
+      inputFile.dataset.jaHook = "1";
+      inputFile.addEventListener("change", async () => {
+        if (!inputFile.files || !inputFile.files.length) return;
+        const actual = parsearImgs(campo.value);
+        for (const f of Array.from(inputFile.files)) {
+          const comp = await comprimirImagen(f);
+          if (comp && !actual.includes(comp)) actual.push(comp);
+        }
+        jaImgs = actual;
+        escribirCampoImgs(campo);
+        pintarMiniaturas(grid, campo);
+      });
+    }
+
+    if (campo.value !== jaSyncTxt) {
+      jaImgs = parsearImgs(campo.value);
+      jaSyncTxt = campo.value;
+      pintarMiniaturas(grid, campo);
+    }
+  }
+
+  // --- MARCA INDEPENDIENTE POR PRODUCTO (NO SE BORRA NI SE COPIA A OTROS) ---
+  let jaClaveEditando = "";
+  let jaMarcaBorrador = "";
+
+  function buscarInputForm(palabras) {
+    const inputs = Array.from(document.querySelectorAll("input[type='text'], input:not([type])"));
+    for (const inp of inputs) {
+      if (inp.id === "jaCampoMarcaProducto") continue;
+      const ph = (inp.placeholder || "").toLowerCase();
+      const wrap = inp.closest("div");
+      const txtWrap = (wrap?.textContent || "").toLowerCase();
+      if (palabras.some((p) => ph.includes(p) || txtWrap.includes(p))) {
+        return inp;
+      }
+    }
+    return null;
+  }
+
+  function clavesFormActual() {
+    const claves = [];
+    const inpCod = buscarInputForm(["código", "codigo", "sku", "ultramix"]);
+    const inpNom = buscarInputForm(["nombre", "título", "titulo", "consola"]);
+    if (inpCod && inpCod.value.trim()) claves.push("COD:" + norm(inpCod.value));
+    if (inpNom && inpNom.value.trim()) claves.push("NOM:" + norm(inpNom.value));
+    return claves;
+  }
+
+  function clavesVistaActual() {
+    const claves = [];
+    const filas = Array.from(document.querySelectorAll("tr"));
+    for (const tr of filas) {
+      const celdas = Array.from(tr.querySelectorAll("td, th"));
+      if (celdas.length >= 2 && (celdas[0].textContent || "").trim() === "Código del Producto") {
+        const cod = (celdas[1].textContent || "").trim();
+        if (cod) claves.push("COD:" + norm(cod));
+      }
+    }
+    const h = Array.from(document.querySelectorAll("h1, h2, h3"))
+      .map((el) => (el.textContent || "").trim())
+      .find(
+        (t) =>
+          t &&
+          t.length > 2 &&
+          !t.includes("Apartados") &&
+          !t.includes("Potencia y Calidad") &&
+          !t.includes("EQPRO")
+      );
+    if (h) claves.push("NOM:" + norm(h));
+    return claves;
+  }
+
+  function resolverMarcaDeClaves(claves) {
+    if (!claves.length) return "";
+    const mapa = leerMapa();
+    for (const k of claves) {
+      if (typeof mapa[k] === "string" && mapa[k].trim()) {
+        return mapa[k].trim();
+      }
+    }
+    return "";
+  }
+
+  function persistirMarcaEnClaves(claves, valor) {
+    const mapa = leerMapa();
+    const limpio = String(valor || "").trim();
+    claves.forEach((k) => {
+      if (limpio) mapa[k] = limpio;
+      else delete mapa[k];
+    });
+    if (limpio) mapa._draft = limpio;
+    else delete mapa._draft;
+    guardarMapa(mapa);
+  }
+
+  function aplicarMarcaVista() {
+    const claves = clavesVistaActual();
+    if (!claves.length) return;
+    const marca = resolverMarcaDeClaves(claves);
+    if (!marca) return;
+
+    const filas = Array.from(document.querySelectorAll("tr"));
+    for (const tr of filas) {
+      const celdas = Array.from(tr.querySelectorAll("td, th"));
+      if (celdas.length >= 2 && (celdas[0].textContent || "").trim() === "Marca / Distribuidor") {
+        if ((celdas[1].textContent || "").trim() !== marca) {
+          celdas[1].textContent = marca;
+        }
+      }
+    }
+  }
+
+  function gestionarCampoMarca() {
+    const nodos = Array.from(document.querySelectorAll("div, label, p, span"));
+    const ancla = nodos.find((el) => {
+      if (el.closest("#jaBloqueMarcaProducto")) return false;
+      const t = (el.textContent || "").trim();
+      return t.startsWith("URLs de Imágenes") && t.length < 120 && el.offsetParent !== null;
+    });
+    if (!ancla) return;
+
+    const padre = ancla.parentElement;
+    if (!padre) return;
+
+    let input = document.getElementById("jaCampoMarcaProducto");
+    if (!input) {
+      const bloque = document.createElement("div");
+      bloque.id = "jaBloqueMarcaProducto";
+      bloque.style.cssText = "margin:10px 0;display:flex;flex-direction:column;gap:4px;";
+      bloque.innerHTML = `
+        <label for="jaCampoMarcaProducto" style="font-size:12px;font-weight:700;color:#cbd5e1;">
+          Marca del Producto (independiente por producto)
+        </label>
+        <input id="jaCampoMarcaProducto" type="text" placeholder="Ej. BLASTKING, SHURE, YAMAHA..."
+          style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:13px;">
+      `;
+      padre.insertBefore(bloque, ancla);
+      input = bloque.querySelector("#jaCampoMarcaProducto");
+
+      input.addEventListener("input", () => {
+        jaMarcaBorrador = input.value;
+        const claves = clavesFormActual();
+        if (claves.length) {
+          jaClaveEditando = claves[0];
+          persistirMarcaEnClaves(claves, input.value);
+          aplicarMarcaVista();
+        } else {
+          const m = leerMapa();
+          if (input.value.trim()) m._draft = input.value.trim();
+          else delete m._draft;
+          guardarMapa(m);
+        }
+      });
+    }
+
+    const claves = clavesFormActual();
+    const mapa = leerMapa();
+
+    if (claves.length && jaMarcaBorrador && !resolverMarcaDeClaves(claves)) {
+      persistirMarcaEnClaves(claves, jaMarcaBorrador);
+    }
+
+    if (document.activeElement !== input) {
+      const guardada = resolverMarcaDeClaves(claves);
+      const valorEsperado = guardada || (mapa._draft && !claves.length ? mapa._draft : "") || "";
+      if (input.value !== valorEsperado) {
+        input.value = valorEsperado;
+      }
+    }
+  }
+
+  setInterval(() => {
+    gestionarMiniaturas();
+    gestionarCampoMarca();
+    aplicarMarcaVista();
+  }, 400);
+})();
+</script>
 </body>
 </html>
