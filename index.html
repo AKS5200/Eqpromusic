@@ -4277,5 +4277,224 @@
   }, 500);
 })();
 </script>
+<script>
+(function () {
+  const CLAVE_MARCAS = "ja_marcas_unicas_v4";
+
+  function leerMapa() {
+    try {
+      return JSON.parse(localStorage.getItem(CLAVE_MARCAS) || "{}");
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function guardarMapa(mapa) {
+    try {
+      localStorage.setItem(CLAVE_MARCAS, JSON.stringify(mapa));
+    } catch (_) {}
+  }
+
+  function norm(txt) {
+    return String(txt || "").trim().toUpperCase().replace(/\s+/g, " ");
+  }
+
+  function buscarCampoPorTexto(palabras) {
+    const campos = Array.from(document.querySelectorAll("input, textarea, select"));
+    for (const el of campos) {
+      if (el.id === "jaCampoMarcaProducto") continue;
+      const padre = el.closest("div");
+      const textoPadre = (padre?.textContent || "").toLowerCase();
+      const labelPrev = el.previousElementSibling ? (el.previousElementSibling.textContent || "").toLowerCase() : "";
+      if (palabras.some((p) => labelPrev.includes(p) || textoPadre.includes(p))) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  function obtenerIdsForm() {
+    const ids = [];
+    const inpCodigo = buscarCampoPorTexto(["código", "codigo", "sku"]);
+    const inpNombre = buscarCampoPorTexto(["nombre", "título", "titulo", "producto"]);
+
+    if (inpCodigo && inpCodigo.value && inpCodigo.value.trim()) {
+      ids.push("COD:" + norm(inpCodigo.value));
+    }
+    if (inpNombre && inpNombre.value && inpNombre.value.trim()) {
+      ids.push("NOM:" + norm(inpNombre.value));
+    }
+    return ids;
+  }
+
+  function obtenerIdsVista() {
+    const ids = [];
+    const nodos = Array.from(document.querySelectorAll("td, th, div, span, p"));
+
+    const celdaCod = nodos.find((el) => (el.textContent || "").trim() === "Código del Producto");
+    if (celdaCod && celdaCod.parentElement) {
+      const cod = celdaCod.parentElement.textContent.replace("Código del Producto", "").trim();
+      if (cod) ids.push("COD:" + norm(cod));
+    }
+
+    const titulo = Array.from(document.querySelectorAll("h1, h2, h3"))
+      .map((el) => (el.textContent || "").trim())
+      .find(
+        (t) =>
+          t &&
+          t.length > 2 &&
+          !t.includes("Apartados") &&
+          !t.includes("Potencia y Calidad") &&
+          !t.includes("EQPRO")
+      );
+    if (titulo) {
+      ids.push("NOM:" + norm(titulo));
+    }
+
+    return ids;
+  }
+
+  function guardarEnProductoStorage(ids, marcaValor) {
+    if (!ids.length) return;
+    try {
+      const raw = localStorage.getItem("eqpromusic_store_v3");
+      if (!raw) return;
+      const tienda = JSON.parse(raw);
+      if (!Array.isArray(tienda.products)) return;
+
+      let tocado = false;
+      for (const prod of tienda.products) {
+        const c = prod.code || prod.sku || prod.codigo || "";
+        const n = prod.name || prod.title || prod.nombre || "";
+        const esEsteProducto =
+          (c && ids.includes("COD:" + norm(c))) || (n && ids.includes("NOM:" + norm(n)));
+
+        if (esEsteProducto) {
+          if (marcaValor) {
+            prod.brand = marcaValor;
+            prod.marca = marcaValor;
+          } else {
+            delete prod.brand;
+            delete prod.marca;
+          }
+          tocado = true;
+        }
+      }
+
+      if (tocado) {
+        const str = JSON.stringify(tienda);
+        if (new Blob([str]).size <= 1048576) {
+          localStorage.setItem("eqpromusic_store_v3", str);
+        }
+      }
+    } catch (_) {}
+  }
+
+  function buscarMarcaPropiaDelProducto(ids) {
+    if (!ids.length) return "";
+    const mapa = leerMapa();
+    const desdeMapa = ids.map((id) => mapa[id]).find((v) => typeof v === "string" && v.trim() !== "");
+    if (desdeMapa) return desdeMapa.trim();
+
+    try {
+      const tienda = JSON.parse(localStorage.getItem("eqpromusic_store_v3") || "{}");
+      const prod = (tienda.products || []).find((p) => {
+        const c = p.code || p.sku || p.codigo || "";
+        const n = p.name || p.title || p.nombre || "";
+        return (c && ids.includes("COD:" + norm(c))) || (n && ids.includes("NOM:" + norm(n)));
+      });
+      if (prod && (prod.brand || prod.marca)) {
+        return String(prod.brand || prod.marca).trim();
+      }
+    } catch (_) {}
+
+    return "";
+  }
+
+  function aplicarMarcaUnicaEnVista() {
+    const ids = obtenerIdsVista();
+    if (!ids.length) return;
+
+    const marcaPropia = buscarMarcaPropiaDelProducto(ids);
+    if (!marcaPropia) return;
+
+    const filas = Array.from(document.querySelectorAll("tr"));
+    for (const tr of filas) {
+      const celdas = Array.from(tr.querySelectorAll("td, th"));
+      if (celdas.length >= 2 && (celdas[0].textContent || "").trim() === "Marca / Distribuidor") {
+        if ((celdas[1].textContent || "").trim() !== marcaPropia) {
+          celdas[1].textContent = marcaPropia;
+        }
+      }
+    }
+  }
+
+  function sincronizarInputMarca() {
+    const input = document.getElementById("jaCampoMarcaProducto");
+    if (!input) return;
+    if (document.activeElement === input) return;
+
+    const ids = obtenerIdsForm();
+    const marcaPropia = buscarMarcaPropiaDelProducto(ids);
+    if (input.value !== marcaPropia) {
+      input.value = marcaPropia;
+    }
+  }
+
+  function montarCampoMarca() {
+    const nodos = Array.from(document.querySelectorAll("div, label, p, span"));
+    const ancla = nodos.find((el) => {
+      if (el.closest("#jaBloqueMarcaProducto")) return false;
+      const t = (el.textContent || "").trim();
+      return (t.startsWith("URLs de Imágenes") || t === "Código" || t === "Categoría") && t.length < 80 && el.offsetParent !== null;
+    });
+    if (!ancla) return;
+
+    const padre = ancla.parentElement;
+    if (!padre) return;
+
+    let input = document.getElementById("jaCampoMarcaProducto");
+    if (!input) {
+      const bloque = document.createElement("div");
+      bloque.id = "jaBloqueMarcaProducto";
+      bloque.style.cssText = "margin:10px 0;display:flex;flex-direction:column;gap:4px;";
+      bloque.innerHTML = `
+        <label for="jaCampoMarcaProducto" style="font-size:12px;font-weight:700;color:#cbd5e1;">
+          Marca del Producto
+        </label>
+        <input id="jaCampoMarcaProducto" type="text" placeholder="Ej. BLASTKING, SHURE, YAMAHA..."
+          style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:13px;">
+      `;
+      padre.insertBefore(bloque, ancla);
+      input = bloque.querySelector("#jaCampoMarcaProducto");
+
+      input.addEventListener("input", () => {
+        const ids = obtenerIdsForm();
+        if (!ids.length) return;
+
+        const valor = input.value.trim();
+        const mapa = leerMapa();
+        ids.forEach((id) => {
+          if (valor) {
+            mapa[id] = valor;
+          } else {
+            delete mapa[id];
+          }
+        });
+        guardarMapa(mapa);
+        guardarEnProductoStorage(ids, valor);
+        aplicarMarcaUnicaEnVista();
+      });
+    }
+
+    sincronizarInputMarca();
+  }
+
+  setInterval(() => {
+    montarCampoMarca();
+    aplicarMarcaUnicaEnVista();
+  }, 500);
+})();
+</script>
 </body>
 </html>
