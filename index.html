@@ -4056,5 +4056,120 @@
   }, true);
 })();
 </script>
+<script>
+(function () {
+  const CLAVE_MARCAS = "ja_marcas_productos_v1";
+
+  function leerMarcas() {
+    try {
+      return JSON.parse(localStorage.getItem(CLAVE_MARCAS) || "{}");
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function guardarMarcas(mapa) {
+    try {
+      localStorage.setItem(CLAVE_MARCAS, JSON.stringify(mapa));
+    } catch (_) {}
+  }
+
+  function obtenerClaveProductoActual() {
+    const celdas = Array.from(document.querySelectorAll("td, th, div, span"));
+    const filaCodigo = celdas.find((el) => (el.textContent || "").trim() === "Código del Producto");
+    if (filaCodigo && filaCodigo.parentElement) {
+      const txt = filaCodigo.parentElement.textContent.replace("Código del Producto", "").trim();
+      if (txt) return txt.toUpperCase();
+    }
+    const h1 = document.querySelector("h1, h2");
+    return h1 ? (h1.textContent || "").trim().toUpperCase() : "";
+  }
+
+  function obtenerClaveDesdeFormulario() {
+    const inputs = Array.from(document.querySelectorAll("input[type='text']"));
+    const campoCodigo = inputs.find((inp) => {
+      const lbl = (inp.previousElementSibling?.textContent || inp.closest("div")?.textContent || "").toLowerCase();
+      return lbl.includes("código") || lbl.includes("codigo");
+    });
+    if (campoCodigo && campoCodigo.value.trim()) {
+      return campoCodigo.value.trim().toUpperCase();
+    }
+    const campoNombre = inputs.find((inp) => {
+      const lbl = (inp.previousElementSibling?.textContent || inp.closest("div")?.textContent || "").toLowerCase();
+      return lbl.includes("nombre");
+    });
+    return campoNombre && campoNombre.value.trim() ? campoNombre.value.trim().toUpperCase() : "";
+  }
+
+  function aplicarMarcaEnVista() {
+    const marcas = leerMarcas();
+    const clave = obtenerClaveProductoActual();
+    if (!clave || !marcas[clave]) return;
+
+    const celdas = Array.from(document.querySelectorAll("td, th"));
+    const idx = celdas.findIndex((el) => (el.textContent || "").trim() === "Marca / Distribuidor");
+    if (idx !== -1 && celdas[idx + 1]) {
+      celdas[idx + 1].textContent = marcas[clave];
+    }
+  }
+
+  function insertarCampoMarcaEnForm() {
+    const nodos = Array.from(document.querySelectorAll("div, label, p, span"));
+    const ancla = nodos.find((el) => {
+      const t = (el.textContent || "").trim();
+      return (t.startsWith("URLs de Imágenes") || t === "Código" || t === "Categoría") && t.length < 80 && el.offsetParent !== null;
+    });
+    if (!ancla) return;
+
+    const contenedor = ancla.closest("form") || ancla.closest("[id*='admin' i]") || ancla.parentElement?.parentElement;
+    if (!contenedor || contenedor.querySelector("#jaCampoMarcaProducto")) return;
+
+    const bloque = document.createElement("div");
+    bloque.id = "jaBloqueMarcaProducto";
+    bloque.style.cssText = "margin:10px 0;display:flex;flex-direction:column;gap:4px;";
+    bloque.innerHTML = `
+      <label for="jaCampoMarcaProducto" style="font-size:12px;font-weight:700;color:#cbd5e1;">
+        Marca del Producto
+      </label>
+      <input id="jaCampoMarcaProducto" type="text" placeholder="Ej. BLASTKING, SHURE, YAMAHA..."
+        style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;font-size:13px;">
+    `;
+
+    ancla.parentElement.insertBefore(bloque, ancla);
+
+    const inputMarca = bloque.querySelector("#jaCampoMarcaProducto");
+    const marcas = leerMarcas();
+    const claveInicial = obtenerClaveDesdeFormulario();
+    if (claveInicial && marcas[claveInicial]) {
+      inputMarca.value = marcas[claveInicial];
+    }
+
+    inputMarca.addEventListener("input", () => {
+      const clave = obtenerClaveDesdeFormulario() || obtenerClaveProductoActual();
+      if (!clave) return;
+      const mapa = leerMarcas();
+      const valor = inputMarca.value.trim();
+      if (valor) {
+        mapa[clave] = valor;
+      } else {
+        delete mapa[clave];
+      }
+      guardarMarcas(mapa);
+      aplicarMarcaEnVista();
+    });
+  }
+
+  document.addEventListener("click", () => {
+    setTimeout(() => {
+      insertarCampoMarcaEnForm();
+      aplicarMarcaEnVista();
+    }, 150);
+  });
+
+  window.addEventListener("load", () => {
+    setTimeout(aplicarMarcaEnVista, 400);
+  });
+})();
+</script>
 </body>
 </html>
